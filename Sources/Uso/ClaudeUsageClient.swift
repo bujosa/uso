@@ -113,10 +113,10 @@ actor ClaudeUsageClient {
         readCredentials: @escaping ReadCredentials = { ClaudeSession.read(prompt: $0) },
         sendUsage: @escaping SendUsage = { token in
             await HTTP.sendResponse(
-                URL(string: "https://api.anthropic.com/api/oauth/usage")!,
+                URL(string: "https://api.anthropic.com/api/oauth/usage?cedar_ember=1")!,
                 headers: [
                     "Accept": "application/json", "Authorization": "Bearer \(token)",
-                    "anthropic-beta": "oauth-2025-04-20", "User-Agent": AppVersion.userAgent,
+                    "anthropic-beta": "oauth-2025-04-20", "User-Agent": ClaudeCodeVersion.usageUserAgent,
                     "Cache-Control": "no-cache",
                 ])
         },

@@ -418,6 +418,40 @@ struct QuotaParsingTests {
         #expect(QuotaParsing.geminiGroup(fromModelQuota: parse(#"{"buckets":[{"modelId":"claude-x"}]}"#)) == nil)
     }
 
+    @Test func claudeCountsSavedLimitResetsByWhatTheyClear() {
+        let soon = ISO8601DateFormatter().string(from: Date().addingTimeInterval(10 * 86_400 + 3_600))
+        let later = ISO8601DateFormatter().string(from: Date().addingTimeInterval(90 * 86_400))
+        let body = parse(
+            """
+            {"cedar_ember":{"eligible":true,"grants":[
+              {"id":"a","label":"One full limit reset","resets_left":1,"clears":["seven_day","seven_day_overage_included"],
+               "ends_at":"\(soon)"},
+              {"id":"b","label":"Free limit reset","resets_left":1,"clears":["seven_day"],"ends_at":"\(later)"},
+              {"id":"c","label":"New model launch: one Fable reset","resets_left":0,
+               "clears":["seven_day_overage_included"]},
+              {"id":"d","label":"One more Fable reset","resets_left":2,"clears":["seven_day_overage_included"],
+               "ends_at":"\(later)"},
+              {"id":"e","label":"Paused","resets_left":1,"paused":true,"clears":["seven_day"]}
+            ]}}
+            """)
+        #expect(
+            QuotaParsing.claudeSavedResetsLine(from: body)
+                == "4 limit resets saved · 2 week, 2 Fable · first expires in 10 d")
+        #expect(
+            QuotaParsing.claudeSavedResetsLine(from: parse(#"{"cedar_ember":{"eligible":false,"grants":[]}}"#)) == nil)
+        #expect(
+            QuotaParsing.claudeSavedResetsLine(
+                from: parse(#"{"cedar_ember":{"eligible":true,"grants":[{"resets_left":0,"clears":["seven_day"]}]}}"#))
+                == nil)
+        #expect(QuotaParsing.claudeSavedResetsLine(from: parse("{}")) == nil)
+    }
+
+    @Test func claudeCodeVersionPicksTheNewestRelease() {
+        #expect(ClaudeCodeVersion.newest(in: ["2.1.330", "2.1.332", "2.0.99", "junk", "2.1"]) == "2.1.332")
+        #expect(ClaudeCodeVersion.newest(in: ["10.0.0", "9.9.9"]) == "10.0.0")
+        #expect(ClaudeCodeVersion.newest(in: []) == nil)
+    }
+
     @Test func codexShowsSavedLimitResets() {
         #expect(
             QuotaParsing.codexResetLine(
