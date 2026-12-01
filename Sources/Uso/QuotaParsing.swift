@@ -240,6 +240,7 @@ enum QuotaParsing {
         }
         lines.append(contentsOf: extraUsageLines(from: body))
         if let reset = limitResetLine(from: body) { lines.append(reset) }
+        if let saved = claudeSavedResetsLine(from: body) { lines.append(saved) }
         return ProviderSnapshot(
             id: "claude", name: "Claude", plan: plan,
             headline: "\(Format.percent(max(0, 100 - first.usedPercent))) left",
@@ -302,6 +303,43 @@ enum QuotaParsing {
             return ["Extra usage off"]
         }
         return []
+    }
+
+    /// Saved limit resets (`cedar_ember.grants`), used with `/limit-reset` in Claude Code. Each grant says what it
+    /// clears: the whole week (`seven_day`) or a model's own share of it, such as Fable's.
+    static func claudeSavedResetsLine(from body: [String: Any]) -> String? {
+        guard let status = JSON.dictionary(body["cedar_ember"]), JSON.bool(status["eligible"]) == true else {
+            return nil
+        }
+        var week = 0
+        var model: [String: Int] = [:]
+        var expiries: [Date] = []
+        for item in JSON.array(status["grants"]) {
+            guard let grant = JSON.dictionary(item), JSON.bool(grant["paused"]) != true,
+                let left = JSON.int64(grant["resets_left"]), left > 0
+            else { continue }
+            let clears = JSON.array(grant["clears"]).compactMap { JSON.string($0) }
+            let label = JSON.string(grant["label"]) ?? ""
+            if clears.contains("seven_day") {
+                week += Int(left)
+            } else {
+                let name = label.lowercased().contains("fable") ? "Fable" : "model"
+                model[name, default: 0] += Int(left)
+            }
+            if let ends = Clock.date(from: grant["ends_at"]) { expiries.append(ends) }
+        }
+        let total = week + model.values.reduce(0, +)
+        guard total > 0 else { return nil }
+        var kinds: [String] = []
+        if week > 0 { kinds.append("\(week) week") }
+        for (name, count) in model.sorted(by: { $0.key < $1.key }) { kinds.append("\(count) \(name)") }
+        var line = total == 1 ? "1 limit reset saved" : "\(total) limit resets saved"
+        line += " · " + kinds.joined(separator: ", ")
+        if let soonest = expiries.min() {
+            let expiry = Format.reset(soonest)
+            if expiry.hasPrefix("in ") { line += " · first expires \(expiry)" }
+        }
+        return line
     }
 
     /// Banked "Reset for free" cards. Present only when Anthropic attaches an offer object.
