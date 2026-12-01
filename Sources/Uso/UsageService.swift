@@ -400,6 +400,7 @@ struct UsageService: Sendable {
             }
         }
         let quotaURL = URL(string: "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary")!
+        let modelQuotaURL = URL(string: "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota")!
         let planURL = URL(string: "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist")!
         let empty = Data("{}".utf8)
         let planRequest =
@@ -421,19 +422,22 @@ struct UsageService: Sendable {
             ]
             async let quotaCall = HTTP.send(quotaURL, method: "POST", headers: headers, body: empty)
             async let planCall = HTTP.send(planURL, method: "POST", headers: headers, body: planRequest)
+            async let modelQuotaCall = HTTP.send(modelQuotaURL, method: "POST", headers: headers, body: empty)
             guard let quota = await quotaCall else {
+                _ = await (planCall, modelQuotaCall)
                 return .problem(id: "gemini", name: "Gemini", tone: .failed, note: "Can't reach Gemini.")
             }
             if quota.0 == 401 || quota.0 == 403 {
-                _ = await planCall
+                _ = await (planCall, modelQuotaCall)
                 return nil
             }
             guard quota.0 == 200, let body = JSON.object(from: quota.1) else {
-                _ = await planCall
+                _ = await (planCall, modelQuotaCall)
                 return .problem(
                     id: "gemini", name: "Gemini", tone: .failed, note: HTTP.message(status: quota.0, data: quota.1))
             }
-            return QuotaParsing.gemini(body, plan: geminiPlan(from: await planCall))
+            let modelQuota = await modelQuotaCall.flatMap { $0.0 == 200 ? JSON.object(from: $0.1) : nil }
+            return QuotaParsing.gemini(body, plan: geminiPlan(from: await planCall), modelQuota: modelQuota)
         }
 
         if let first = await snapshot(token: session.accessToken) { return first }

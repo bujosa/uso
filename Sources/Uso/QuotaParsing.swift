@@ -321,7 +321,19 @@ enum QuotaParsing {
         return "\(title) available · \(expiry)"
     }
 
-    static func gemini(_ body: [String: Any], plan: String) -> ProviderSnapshot {
+    /// `modelQuota` is the per-model `retrieveUserQuota` body. Google sometimes leaves the Gemini group out of the
+    /// summary while still metering Gemini models there, so it fills in the Gemini week when the summary lacks it.
+    static func gemini(_ body: [String: Any], plan: String, modelQuota: [String: Any]? = nil) -> ProviderSnapshot {
+        var body = body
+        let summaryGroups = JSON.array(body["groups"])
+        let summaryHasGemini = summaryGroups.contains { item in
+            let row = JSON.dictionary(item) ?? [:]
+            let name = JSON.string(row["displayName"]) ?? JSON.string(row["name"]) ?? ""
+            return name.lowercased().contains("gemini")
+        }
+        if !summaryHasGemini, let modelQuota, let group = geminiGroup(fromModelQuota: modelQuota) {
+            body["groups"] = [group] + summaryGroups
+        }
         struct Group {
             var name: String
             var session: MeterBar?
@@ -405,6 +417,26 @@ enum QuotaParsing {
                 ? "Google reports no limit for Gemini models in Antigravity. The bars are its Claude and GPT models."
                 : "Quota for the Google account signed in to Antigravity on this Mac.",
             warning: nil, tone: .ready)
+    }
+
+    /// Gemini models share one weekly bucket in `retrieveUserQuota`; the most used model stands for the group.
+    static func geminiGroup(fromModelQuota body: [String: Any]) -> [String: Any]? {
+        var best: (remaining: Double, reset: Any?)?
+        for item in JSON.array(body["buckets"]) {
+            guard let bucket = JSON.dictionary(item),
+                let model = JSON.string(bucket["modelId"])?.lowercased(), model.hasPrefix("gemini"),
+                let remaining = percent(bucket["remainingFraction"] ?? bucket["remaining_fraction"])
+            else { continue }
+            if best == nil || remaining < best!.remaining {
+                best = (remaining, bucket["resetTime"] ?? bucket["reset_time"])
+            }
+        }
+        guard let best else { return nil }
+        var bucket: [String: Any] = [
+            "bucketId": "gemini-weekly", "window": "weekly", "remainingFraction": best.remaining,
+        ]
+        if let reset = best.reset { bucket["resetTime"] = reset }
+        return ["displayName": "Gemini Models", "buckets": [bucket]]
     }
 
     private static func usedFromRemaining(_ value: Any?) -> Double? {
