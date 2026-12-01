@@ -457,8 +457,10 @@ enum QuotaParsing {
             warning: nil, tone: .ready)
     }
 
-    /// Gemini models share one weekly bucket in `retrieveUserQuota`; the most used model stands for the group.
-    static func geminiGroup(fromModelQuota body: [String: Any]) -> [String: Any]? {
+    /// Gemini models share one bucket in `retrieveUserQuota`; the most used model stands for the group. Each bucket
+    /// reports whichever limit binds first (the 5-hour or the weekly one) without naming it, so the time left to its
+    /// reset decides the window.
+    static func geminiGroup(fromModelQuota body: [String: Any], now: Date = Date()) -> [String: Any]? {
         var best: (remaining: Double, reset: Any?)?
         for item in JSON.array(body["buckets"]) {
             guard let bucket = JSON.dictionary(item),
@@ -470,8 +472,14 @@ enum QuotaParsing {
             }
         }
         guard let best else { return nil }
+        let window: (id: String, name: String)
+        switch Clock.date(from: best.reset).map({ $0.timeIntervalSince(now) }) {
+        case .some(let seconds) where seconds <= 6 * 3_600: window = ("gemini-5h", "5h")
+        case .some(let seconds) where seconds <= 30 * 3_600: window = ("gemini-daily", "daily")
+        default: window = ("gemini-weekly", "weekly")
+        }
         var bucket: [String: Any] = [
-            "bucketId": "gemini-weekly", "window": "weekly", "remainingFraction": best.remaining,
+            "bucketId": window.id, "window": window.name, "remainingFraction": best.remaining,
         ]
         if let reset = best.reset { bucket["resetTime"] = reset }
         return ["displayName": "Gemini Models", "buckets": [bucket]]

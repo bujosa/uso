@@ -379,6 +379,7 @@ struct QuotaParsingTests {
     }
 
     @Test func geminiFillsTheWeekFromPerModelQuotaWhenTheSummaryDropsIt() {
+        let inThreeDays = ISO8601DateFormatter().string(from: Date().addingTimeInterval(3 * 86_400))
         let summary = parse(
             """
             {"groups":[{"displayName":"Claude and GPT models","buckets":[
@@ -390,8 +391,8 @@ struct QuotaParsingTests {
             """
             {"buckets":[
               {"modelId":"claude-opus-5-5-high","remainingFraction":0.6,"resetTime":"2026-12-01T06:51:52Z"},
-              {"modelId":"gemini-3-flash","remainingFraction":0.25,"resetTime":"2026-12-03T07:02:39Z"},
-              {"modelId":"gemini-2.5-flash","remainingFraction":0.1,"resetTime":"2026-12-03T07:02:39Z"},
+              {"modelId":"gemini-3-flash","remainingFraction":0.25,"resetTime":"\(inThreeDays)"},
+              {"modelId":"gemini-2.5-flash","remainingFraction":0.1,"resetTime":"\(inThreeDays)"},
               {"modelId":"tab_flash_lite_preview","remainingFraction":0}
             ]}
             """)
@@ -402,6 +403,34 @@ struct QuotaParsingTests {
         #expect(snapshot.headline == "10% left")
         #expect(snapshot.note?.contains("no limit for Gemini") == false)
         #expect(MenuTicker.lines(from: [snapshot]) == ["Gemini wk 10%"])
+    }
+
+    @Test func geminiPerModelQuotaResettingWithinHoursIsTheFiveHourWindow() {
+        let now = Date()
+        func bucket(resetIn seconds: TimeInterval?) -> [String: Any] {
+            var row: [String: Any] = ["modelId": "gemini-3-flash", "remainingFraction": 0.97]
+            if let seconds { row["resetTime"] = ISO8601DateFormatter().string(from: now.addingTimeInterval(seconds)) }
+            let group = QuotaParsing.geminiGroup(fromModelQuota: ["buckets": [row]], now: now)
+            return (group?["buckets"] as? [[String: Any]])?.first ?? [:]
+        }
+        #expect(bucket(resetIn: 4.5 * 3_600)["window"] as? String == "5h")
+        #expect(bucket(resetIn: 20 * 3_600)["window"] as? String == "daily")
+        #expect(bucket(resetIn: 2.5 * 86_400)["window"] as? String == "weekly")
+        #expect(bucket(resetIn: nil)["window"] as? String == "weekly")
+
+        let summary = parse(
+            """
+            {"groups":[{"displayName":"Claude and GPT models","buckets":[
+              {"bucketId":"3p-weekly","window":"weekly","remainingFraction":1},
+              {"bucketId":"3p-5h","window":"5h","remainingFraction":1}
+            ]}]}
+            """)
+        let soon = ISO8601DateFormatter().string(from: now.addingTimeInterval(4.5 * 3_600))
+        let models = parse(
+            #"{"buckets":[{"modelId":"gemini-3-flash","remainingFraction":0.97,"resetTime":"\#(soon)"}]}"#)
+        let snapshot = QuotaParsing.gemini(summary, plan: "Google AI Ultra", modelQuota: models)
+        #expect(snapshot.bars.map(\.label) == ["Session", "Claude & GPT 5h", "Claude & GPT week"])
+        #expect(MenuTicker.lines(from: [snapshot]) == ["Gemini 5h 97%"])
     }
 
     @Test func geminiIgnoresPerModelQuotaWhenTheSummaryHasGemini() {
