@@ -418,6 +418,40 @@ struct QuotaParsingTests {
         #expect(QuotaParsing.geminiGroup(fromModelQuota: parse(#"{"buckets":[{"modelId":"claude-x"}]}"#)) == nil)
     }
 
+    @Test func codexShowsSavedLimitResets() {
+        #expect(
+            QuotaParsing.codexResetLine(
+                from: parse(#"{"rate_limit_reset_credits":{"available_count":2,"applicable_available_count":0}}"#))
+                == "2 limit resets saved · none usable now")
+        #expect(
+            QuotaParsing.codexResetLine(
+                from: parse(#"{"rate_limit_reset_credits":{"available_count":1,"applicable_available_count":1}}"#))
+                == "1 limit reset saved · 1 usable now")
+        #expect(QuotaParsing.codexResetLine(from: parse(#"{"rate_limit_reset_credits":{"available_count":0}}"#)) == nil)
+        #expect(QuotaParsing.codexResetLine(from: parse(#"{"rate_limit_reset_credits":null}"#)) == nil)
+    }
+
+    @Test func geminiShowsBankedResets() {
+        let summary = parse(
+            """
+            {"groups":[{"displayName":"Gemini Models","buckets":[
+              {"bucketId":"gemini-weekly","window":"weekly","remainingFraction":0.1}
+            ]}],
+            "bankedResets":[
+              {"resetId":"a"},
+              {"resetId":"b","ineligibleReason":"BANKED_RESET_INELIGIBLE_REASON_USAGE_BELOW_THRESHOLD"}
+            ]}
+            """)
+        #expect(QuotaParsing.gemini(summary, plan: "Ultra").lines == ["2 limit resets saved · 1 usable now"])
+        #expect(QuotaParsing.geminiResetLine(from: parse(#"{"bankedResets":[]}"#)) == nil)
+        #expect(QuotaParsing.geminiResetLine(from: parse("{}")) == nil)
+        #expect(
+            QuotaParsing.geminiResetLine(
+                from: parse(
+                    #"{"bankedResets":[{"ineligibleReason":"BANKED_RESET_INELIGIBLE_REASON_USAGE_BELOW_THRESHOLD"}]}"#))
+                == "1 limit reset saved · not usable yet")
+    }
+
     @Test func geminiSupportsDailyBucketAlongsideSessionAndWeek() {
         let snapshot = QuotaParsing.gemini(
             parse(
