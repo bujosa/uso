@@ -378,6 +378,46 @@ struct QuotaParsingTests {
         #expect(MenuTicker.lines(from: [snapshot]).isEmpty)
     }
 
+    @Test func geminiFillsTheWeekFromPerModelQuotaWhenTheSummaryDropsIt() {
+        let summary = parse(
+            """
+            {"groups":[{"displayName":"Claude and GPT models","buckets":[
+              {"bucketId":"3p-weekly","window":"weekly","remainingFraction":0.6},
+              {"bucketId":"3p-5h","window":"5h","remainingFraction":1}
+            ]}]}
+            """)
+        let models = parse(
+            """
+            {"buckets":[
+              {"modelId":"claude-opus-5-5-high","remainingFraction":0.6,"resetTime":"2026-12-01T06:51:52Z"},
+              {"modelId":"gemini-3-flash","remainingFraction":0.25,"resetTime":"2026-12-03T07:02:39Z"},
+              {"modelId":"gemini-2.5-flash","remainingFraction":0.1,"resetTime":"2026-12-03T07:02:39Z"},
+              {"modelId":"tab_flash_lite_preview","remainingFraction":0}
+            ]}
+            """)
+        let snapshot = QuotaParsing.gemini(summary, plan: "Google AI Ultra", modelQuota: models)
+        #expect(snapshot.bars.map(\.id) == ["week", "claude:session", "claude:week"])
+        #expect(snapshot.bars.map(\.label) == ["Week", "Claude & GPT 5h", "Claude & GPT week"])
+        #expect(snapshot.bars.first?.usedPercent == 90)
+        #expect(snapshot.headline == "10% left")
+        #expect(snapshot.note?.contains("no limit for Gemini") == false)
+        #expect(MenuTicker.lines(from: [snapshot]) == ["Gemini wk 10%"])
+    }
+
+    @Test func geminiIgnoresPerModelQuotaWhenTheSummaryHasGemini() {
+        let summary = parse(
+            """
+            {"groups":[{"displayName":"Gemini Models","buckets":[
+              {"bucketId":"gemini-weekly","window":"weekly","remainingFraction":0.8}
+            ]}]}
+            """)
+        let models = parse(#"{"buckets":[{"modelId":"gemini-3-flash","remainingFraction":0.1}]}"#)
+        let snapshot = QuotaParsing.gemini(summary, plan: "Free", modelQuota: models)
+        #expect(snapshot.bars.map(\.usedPercent) == [20])
+        #expect(QuotaParsing.gemini(summary, plan: "Free", modelQuota: parse("{}")).bars.count == 1)
+        #expect(QuotaParsing.geminiGroup(fromModelQuota: parse(#"{"buckets":[{"modelId":"claude-x"}]}"#)) == nil)
+    }
+
     @Test func geminiSupportsDailyBucketAlongsideSessionAndWeek() {
         let snapshot = QuotaParsing.gemini(
             parse(
