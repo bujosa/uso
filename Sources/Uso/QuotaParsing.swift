@@ -364,12 +364,7 @@ enum QuotaParsing {
     static func gemini(_ body: [String: Any], plan: String, modelQuota: [String: Any]? = nil) -> ProviderSnapshot {
         var body = body
         let summaryGroups = JSON.array(body["groups"])
-        let summaryHasGemini = summaryGroups.contains { item in
-            let row = JSON.dictionary(item) ?? [:]
-            let name = JSON.string(row["displayName"]) ?? JSON.string(row["name"]) ?? ""
-            return name.lowercased().contains("gemini")
-        }
-        if !summaryHasGemini, let modelQuota, let group = geminiGroup(fromModelQuota: modelQuota) {
+        if !hasGeminiGroup(body), let modelQuota, let group = geminiGroup(fromModelQuota: modelQuota) {
             body["groups"] = [group] + summaryGroups
         }
         struct Group {
@@ -455,6 +450,14 @@ enum QuotaParsing {
                 ? "Google reports no limit for Gemini models in Antigravity. The bars are its Claude and GPT models."
                 : "Quota for the Google account signed in to Antigravity on this Mac.",
             warning: nil, tone: .ready)
+    }
+
+    static func hasGeminiGroup(_ body: [String: Any]) -> Bool {
+        JSON.array(body["groups"]).contains { item in
+            let row = JSON.dictionary(item) ?? [:]
+            let name = JSON.string(row["displayName"]) ?? JSON.string(row["name"]) ?? ""
+            return name.lowercased().contains("gemini")
+        }
     }
 
     /// Gemini models share one bucket in `retrieveUserQuota`; the most used model stands for the group. Each bucket

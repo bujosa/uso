@@ -433,6 +433,29 @@ struct QuotaParsingTests {
         #expect(MenuTicker.lines(from: [snapshot]) == ["Gemini 5h 97%"])
     }
 
+    @Test func agyUsagePrintBecomesAGeminiSummaryWithBothWindows() {
+        let printed = parse(
+            """
+            {"status":"SUCCESS","response":"","command":{"name":"usage","data":{"groups":[
+              {"name":"Gemini Models","buckets":[
+                {"id":"gemini-weekly","window":"weekly","remaining_fraction":0.98,"reset_time":"2099-12-08T06:04:16Z"},
+                {"id":"gemini-5h","window":"5h","remaining_fraction":0.92,"reset_time":"2099-12-01T11:04:16Z"}]},
+              {"name":"Claude and GPT models","buckets":[
+                {"id":"3p-weekly","window":"weekly","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"},
+                {"id":"3p-5h","window":"5h","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}]}
+            ]}}}
+            """)
+        let summary = try! #require(AgyUsage.summary(fromPrint: printed))
+        #expect(QuotaParsing.hasGeminiGroup(summary))
+        let snapshot = QuotaParsing.gemini(summary, plan: "Google AI Ultra")
+        #expect(snapshot.bars.map(\.label) == ["Session", "Week", "Claude & GPT 5h", "Claude & GPT week"])
+        #expect(snapshot.bars.prefix(2).map { Int($0.usedPercent.rounded()) } == [8, 2])
+        #expect(snapshot.bars[2].detail == "")
+        #expect(AgyUsage.summary(fromPrint: parse(#"{"status":"ERROR"}"#)) == nil)
+        #expect(
+            AgyUsage.summary(fromPrint: parse(#"{"status":"SUCCESS","command":{"name":"help","data":{}}}"#)) == nil)
+    }
+
     @Test func geminiIgnoresPerModelQuotaWhenTheSummaryHasGemini() {
         let summary = parse(
             """
