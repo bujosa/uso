@@ -339,6 +339,7 @@ struct UsageService: Sendable {
         {
             lines.append("Credits \(Format.count(balance))")
         }
+        if let resets = QuotaParsing.codexResetLine(from: body) { lines.append(resets) }
         return ProviderSnapshot(
             id: "openai",
             name: "Codex",

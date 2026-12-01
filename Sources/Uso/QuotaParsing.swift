@@ -412,7 +412,7 @@ enum QuotaParsing {
         return ProviderSnapshot(
             id: "gemini", name: "Gemini", plan: plan.isEmpty ? "Gemini" : plan,
             headline: "\(Format.percent(max(0, 100 - first.usedPercent))) left",
-            bars: bars, chips: [], lines: [],
+            bars: bars, chips: [], lines: geminiResetLine(from: body).map { [$0] } ?? [],
             note: geminiIndex == nil
                 ? "Google reports no limit for Gemini models in Antigravity. The bars are its Claude and GPT models."
                 : "Quota for the Google account signed in to Antigravity on this Mac.",
@@ -437,6 +437,40 @@ enum QuotaParsing {
         ]
         if let reset = best.reset { bucket["resetTime"] = reset }
         return ["displayName": "Gemini Models", "buckets": [bucket]]
+    }
+
+    /// Antigravity's banked quota resets (`bankedResets`), claimable in Antigravity. Google omits the field when empty.
+    static func geminiResetLine(from body: [String: Any]) -> String? {
+        let resets = JSON.array(body["bankedResets"] ?? body["banked_resets"]).compactMap { JSON.dictionary($0) }
+        guard !resets.isEmpty else { return nil }
+        let usable = resets.filter { reset in
+            let reason = JSON.string(reset["ineligibleReason"] ?? reset["ineligible_reason"]) ?? ""
+            return reason.isEmpty || reason.hasSuffix("UNSPECIFIED")
+        }
+        var line = resets.count == 1 ? "1 limit reset saved" : "\(resets.count) limit resets saved"
+        if usable.count < resets.count {
+            line += usable.isEmpty ? " · not usable yet" : " · \(usable.count) usable now"
+        }
+        let expiries = resets.compactMap {
+            Clock.date(from: $0["expiresAt"] ?? $0["expires_at"] ?? $0["expireTime"] ?? $0["expire_time"])
+        }
+        if let soonest = expiries.min() {
+            let expiry = Format.reset(soonest)
+            if !expiry.isEmpty { line += expiry.hasPrefix("in ") ? " · expires \(expiry)" : " · \(expiry)" }
+        }
+        return line
+    }
+
+    /// Codex limit reset credits (`rate_limit_reset_credits`). `applicable_available_count` is how many apply now.
+    static func codexResetLine(from body: [String: Any]) -> String? {
+        guard let credits = JSON.dictionary(body["rate_limit_reset_credits"]),
+            let available = JSON.int64(credits["available_count"]), available > 0
+        else { return nil }
+        var line = available == 1 ? "1 limit reset saved" : "\(available) limit resets saved"
+        if let applicable = JSON.int64(credits["applicable_available_count"]) {
+            line += applicable > 0 ? " · \(applicable) usable now" : " · none usable now"
+        }
+        return line
     }
 
     private static func usedFromRemaining(_ value: Any?) -> Double? {
