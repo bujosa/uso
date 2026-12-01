@@ -438,7 +438,15 @@ struct UsageService: Sendable {
                     id: "gemini", name: "Gemini", tone: .failed, note: HTTP.message(status: quota.0, data: quota.1))
             }
             let modelQuota = await modelQuotaCall.flatMap { $0.0 == 200 ? JSON.object(from: $0.1) : nil }
-            return QuotaParsing.gemini(body, plan: geminiPlan(from: await planCall), modelQuota: modelQuota)
+            var summary = body
+            if !QuotaParsing.hasGeminiGroup(body), let local = await AgyUsage.read(),
+                QuotaParsing.hasGeminiGroup(local)
+            {
+                // agy still sees the Gemini group with both windows; keep the API's banked resets alongside it.
+                summary = local
+                if let resets = body["bankedResets"] { summary["bankedResets"] = resets }
+            }
+            return QuotaParsing.gemini(summary, plan: geminiPlan(from: await planCall), modelQuota: modelQuota)
         }
 
         if let first = await snapshot(token: session.accessToken) { return first }
