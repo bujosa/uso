@@ -34,7 +34,15 @@ It downloads the latest release for your chip (Apple silicon or Intel), checks i
 
 Uso is locally signed, not Apple-notarized. macOS asks for approval when a browser downloads an app like this, but not when `curl` downloads it, so the app opens right away.
 
-Look in the menu bar. The label cycles through each account. The app does not show a Dock icon. Quit it from the panel.
+Look in the menu bar. The label cycles through each account. The app does not show a Dock icon. Quit it from the panel or the right-click menu.
+
+### Update from the menu bar
+
+Starting with Uso 1.6.0, right-click (or Control-click) the menu bar item and choose **Check for Updates…**. The menu shows the installed version. If a newer stable release is available, choose **Install and Restart** or **Later**. A regular click still opens your usage panel.
+
+Uso only checks GitHub when you ask. It downloads the ZIP for your Mac, checks GitHub’s SHA-256 digest, and verifies the app’s signing identity, version and architecture before replacing the running copy. If macOS can’t launch the update, Uso tries to restore the previous version. Your settings stay in place.
+
+On 1.5.2 or earlier, run the installer above once to get the new menu. If you build Uso with your own signing certificate, use `./scripts/install.sh` to update that build.
 
 ### Manual download
 
@@ -60,9 +68,9 @@ For Gemini, sign in to Antigravity with the Google account that has Google AI Pr
 ./scripts/install.sh
 ```
 
-That builds a universal release binary (arm64 and x86_64), installs `~/Applications/Uso.app`, and opens it. `./scripts/package.sh` writes the signed universal app plus one signed zip and SHA-256 checksum per chip, `dist/Uso-1.5.2-macOS-apple-silicon.zip` and `dist/Uso-1.5.2-macOS-intel.zip`, without installing anything. It stops if either architecture is missing.
+That builds a universal release binary (arm64 and x86_64), installs `~/Applications/Uso.app`, and opens it. `./scripts/package.sh` writes the signed universal app plus one signed zip and SHA-256 checksum per chip, `dist/Uso-1.6.0-macOS-apple-silicon.zip` and `dist/Uso-1.6.0-macOS-intel.zip`, without installing anything. It stops if either architecture is missing.
 
-Run `swift test` for quota parsing, session rotation, failed refresh, rate-limit, plan metadata, Cursor session, source detection, and preference persistence regression tests. Run `swift build -c release --arch arm64 --arch x86_64` to check the release build. CI runs both, plus `swift format lint --strict` and a script check, on every pull request.
+Run `swift test` for quota parsing, session rotation, failed refresh, rate-limit, plan metadata, Cursor session, source detection, preference persistence, and update regression tests. Run `swift build -c release --arch arm64 --arch x86_64` to check the release build. CI runs both, plus `swift format lint --strict` and a script check, on every pull request.
 
 ## What each row shows
 
