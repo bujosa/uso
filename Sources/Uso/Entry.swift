@@ -78,12 +78,17 @@ final class UsoDelegate: NSObject, NSApplicationDelegate {
     private var suppressToggle = false
     private var outsideClickMonitor: Any?
     private var appActivationObserver: NSObjectProtocol?
+    private let updater = UpdateController()
     private let presentation = PanelPresentation()
     private var presentationGeneration = 0
     private let centered = CommandLine.arguments.contains("--panel")
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        AppExit.requested ? .terminateNow : .terminateCancel
+        if updater.isInstalling {
+            AppExit.requested = false
+            return .terminateCancel
+        }
+        return AppExit.requested ? .terminateNow : .terminateCancel
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -102,15 +107,7 @@ final class UsoDelegate: NSObject, NSApplicationDelegate {
     private func installApplicationMenu() {
         let menu = NSMenu()
         let applicationItem = NSMenuItem()
-        let applicationMenu = NSMenu(title: "Uso")
-        let settings = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
-        settings.target = self
-        applicationMenu.addItem(settings)
-        applicationMenu.addItem(.separator())
-        let quit = NSMenuItem(title: "Quit Uso", action: #selector(quitApplication), keyEquivalent: "q")
-        quit.target = self
-        applicationMenu.addItem(quit)
-        applicationItem.submenu = applicationMenu
+        applicationItem.submenu = usoMenu()
         menu.addItem(applicationItem)
         let windowItem = NSMenuItem()
         let windowMenu = NSMenu(title: "Window")
@@ -119,6 +116,22 @@ final class UsoDelegate: NSObject, NSApplicationDelegate {
         windowItem.submenu = windowMenu
         menu.addItem(windowItem)
         NSApp.mainMenu = menu
+    }
+
+    private func usoMenu() -> NSMenu {
+        let menu = NSMenu(title: "Uso")
+        menu.addItem(withTitle: "Uso \(AppVersion.current)", action: nil, keyEquivalent: "")
+        menu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "").target =
+            self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "Quit Uso", action: #selector(quitApplication), keyEquivalent: "q").target = self
+        return menu
+    }
+
+    @objc private func checkForUpdates() {
+        hidePanel()
+        updater.check()
     }
 
     @objc private func quitApplication() {
@@ -171,7 +184,8 @@ final class UsoDelegate: NSObject, NSApplicationDelegate {
         button?.image = Self.markImage()
         button?.imagePosition = .imageLeading
         button?.target = self
-        button?.action = #selector(togglePanel)
+        button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        button?.action = #selector(statusItemClicked)
         statusItem = item
         applyTitle(SharedStore.store.menuTitle)
         titleWatcher = SharedStore.store.$menuTitle.sink { [weak self] title in
@@ -190,7 +204,16 @@ final class UsoDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
-    @objc private func togglePanel() {
+    @objc private func statusItemClicked() {
+        if let event = NSApp.currentEvent,
+            event.type == .rightMouseUp || event.modifierFlags.contains(.control),
+            let button = statusItem?.button
+        {
+            hidePanel()
+            let y = button.isFlipped ? button.bounds.maxY : button.bounds.minY
+            usoMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: y), in: button)
+            return
+        }
         if suppressToggle || panel?.isVisible == true {
             hidePanel()
             return
